@@ -36,7 +36,7 @@ export class TabmeterAudioEngine {
   private synthMuted = false;
 
   private fftBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024));
-  private timeDomainBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024));
+  private timeDomainBins: Uint8Array<ArrayBuffer> = new Uint8Array(new ArrayBuffer(1024)).fill(128);
   private bandPeaks: number[] = new Array(8).fill(0);
   private prevBass = 0;
 
@@ -58,7 +58,7 @@ export class TabmeterAudioEngine {
       this.analyser.minDecibels = -85;
       this.analyser.maxDecibels = -10;
       this.fftBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
-      this.timeDomainBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount));
+      this.timeDomainBins = new Uint8Array(new ArrayBuffer(this.analyser.frequencyBinCount)).fill(128);
     }
     if (!this.gainNode) {
       this.gainNode = this.ctx.createGain();
@@ -422,6 +422,7 @@ export class TabmeterAudioEngine {
       for (let i = 0; i < 8; i++) {
         this.bandPeaks[i] = Math.max(0, this.bandPeaks[i] - peakDecay);
       }
+      this.timeDomainBins.fill(128);
       return {
         bands: new Array(8).fill(0),
         peaks: [...this.bandPeaks],
@@ -432,6 +433,7 @@ export class TabmeterAudioEngine {
         highEnergy: 0,
         transient: 0,
         spectrumBins: this.fftBins,
+        waveformSamples: this.timeDomainBins,
         sampleRate: this.getSampleRate(),
         isClipping: false,
       };
@@ -504,6 +506,7 @@ export class TabmeterAudioEngine {
       highEnergy,
       transient,
       spectrumBins: this.fftBins,
+      waveformSamples: this.timeDomainBins,
       sampleRate,
       isClipping,
     };

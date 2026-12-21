@@ -55,6 +55,7 @@ export interface AudioAnalysisFrame {
   highEnergy: number; // [0..1]
   transient: number; // [0..1] beat/onset spike
   spectrumBins: Uint8Array;
+  waveformSamples: Uint8Array;
   sampleRate: number;
   isClipping: boolean;
 }

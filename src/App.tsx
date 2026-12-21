@@ -6,6 +6,7 @@ import { BrandLogo } from './components/BrandLogo';
 import { GuideView } from './components/GuideView';
 import { LaunchpadGrid, LaunchpadGridHandle } from './components/LaunchpadGrid';
 import { MidiMonitorView } from './components/MidiMonitorView';
+import { OscilloscopeStrip, OscilloscopeStripHandle } from './components/OscilloscopeStrip';
 import { SpectrumStrip, SpectrumStripHandle } from './components/SpectrumStrip';
 import { LAUNCHPAD_PROFILES, LaunchpadMidiEngine } from './midi/launchpadMidi';
 import { buildNoteMapPreset } from './midi/noteMapper';
@@ -184,6 +185,7 @@ export default function App() {
   const rippleRef = useRef<LaunchpadRippleEngine | null>(null);
   const gridRef = useRef<LaunchpadGridHandle | null>(null);
   const stripRef = useRef<SpectrumStripHandle | null>(null);
+  const scopeRef = useRef<OscilloscopeStripHandle | null>(null);
 
   // Mutable animation loop refs
   const engineModeRef = useRef(engineMode);
@@ -447,6 +449,7 @@ export default function App() {
 
       gridRef.current?.applyFrame(renderOutput, activeEngine === 'audio' ? pressedPadsRef.current : undefined);
       stripRef.current?.draw(audioFrame, activeSettings.palette, currentFps);
+      scopeRef.current?.draw(audioFrame, activeSettings.gain);
 
       const minInterval = 1000 / Math.max(15, midiFpsRef.current);
       if (now - lastMidiSend >= minInterval) {
@@ -861,6 +864,7 @@ export default function App() {
                 ref={gridRef}
               />
               <SpectrumStrip ref={stripRef} />
+              <OscilloscopeStrip ref={scopeRef} />
             </div>
 
             <div className="lg:col-span-6">
