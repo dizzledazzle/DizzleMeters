@@ -54,6 +54,8 @@ interface ControlRackProps {
   rippleSettings: RippleSettings;
   onChangeRipple: (patch: Partial<RippleSettings>) => void;
   onDemoBurst: () => void;
+  autoPlay: boolean;
+  onToggleAutoPlay: () => void;
   dawRelay: DawRelaySettings;
   onChangeDawPreset: (preset: Exclude<NoteMapPresetId, 'custom'>) => void;
   onOpenNoteMapper: () => void;
@@ -96,6 +98,8 @@ export const ControlRack: React.FC<ControlRackProps> = ({
   rippleSettings,
   onChangeRipple,
   onDemoBurst,
+  autoPlay,
+  onToggleAutoPlay,
   dawRelay,
   onChangeDawPreset,
   onOpenNoteMapper,
@@ -186,6 +190,8 @@ export const ControlRack: React.FC<ControlRackProps> = ({
           rippleSettings={rippleSettings}
           onChangeRipple={onChangeRipple}
           onDemoBurst={onDemoBurst}
+          autoPlay={autoPlay}
+          onToggleAutoPlay={onToggleAutoPlay}
           dawRelay={dawRelay}
           onChangeDawPreset={onChangeDawPreset}
           onOpenNoteMapper={onOpenNoteMapper}

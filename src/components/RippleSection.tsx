@@ -1,5 +1,5 @@
 import React from 'react';
-import { Volume2, VolumeX, Wand2 } from 'lucide-react';
+import { Pause, Play, Volume2, VolumeX, Wand2 } from 'lucide-react';
 import {
   DawRelaySettings,
   NoteMapPresetId,
@@ -12,6 +12,8 @@ interface RippleSectionProps {
   rippleSettings: RippleSettings;
   onChangeRipple: (patch: Partial<RippleSettings>) => void;
   onDemoBurst: () => void;
+  autoPlay: boolean;
+  onToggleAutoPlay: () => void;
   dawRelay: DawRelaySettings;
   onChangeDawPreset: (preset: Exclude<NoteMapPresetId, 'custom'>) => void;
   onOpenNoteMapper: () => void;
@@ -21,6 +23,8 @@ export const RippleSection: React.FC<RippleSectionProps> = ({
   rippleSettings,
   onChangeRipple,
   onDemoBurst,
+  autoPlay,
+  onToggleAutoPlay,
   dawRelay,
   onChangeDawPreset,
   onOpenNoteMapper,
@@ -38,14 +42,28 @@ export const RippleSection: React.FC<RippleSectionProps> = ({
               Click, drag pads, or press hardware keys (Top Row 1–8 switches patterns)
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onDemoBurst}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-[#181D29] hover:bg-[#22293A] text-slate-200 border border-white/10 rounded-lg transition-colors whitespace-nowrap shrink-0"
-          >
-            <Wand2 className="w-3.5 h-3.5 text-cyan-400" />
-            Trigger Burst
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleAutoPlay}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap shrink-0 ${
+                autoPlay
+                  ? 'bg-cyan-500/15 border-cyan-400/50 text-cyan-300'
+                  : 'bg-[#181D29] hover:bg-[#22293A] text-slate-300 border-white/10'
+              }`}
+            >
+              {autoPlay ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+              {autoPlay ? 'Stop Demo' : 'Auto Demo'}
+            </button>
+            <button
+              type="button"
+              onClick={onDemoBurst}
+              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium bg-[#181D29] hover:bg-[#22293A] text-slate-200 border border-white/10 rounded-lg transition-colors whitespace-nowrap shrink-0"
+            >
+              <Wand2 className="w-3.5 h-3.5 text-cyan-400" />
+              Burst
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-4 gap-1.5 p-1 bg-[#0E1117] rounded-lg border border-white/8">

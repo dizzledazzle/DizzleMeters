@@ -17,16 +17,19 @@ interface LaunchpadGridProps {
 
 function rgbToStyle(c: RGBColor): { bg: string; glow: string } {
   const maxVal = Math.max(c.r, c.g, c.b);
-  if (maxVal <= 12) {
+  if (maxVal <= 10) {
     return {
-      bg: `rgb(${Math.max(22, c.r + 18)}, ${Math.max(26, c.g + 22)}, ${Math.max(34, c.b + 28)})`,
-      glow: 'inset 0 1px 0 rgba(255,255,255,0.06), inset 0 -2px 4px rgba(0,0,0,0.45)',
+      bg: `rgb(${18 + c.r}, ${21 + c.g}, ${28 + c.b})`,
+      glow: 'inset 0 1px 0 rgba(255,255,255,0.05), inset 0 -2px 5px rgba(0,0,0,0.55)',
     };
   }
-  const alpha = Math.min(0.65, (maxVal / 255) * 0.65);
+  const norm = maxVal / 255;
+  const outerAlpha = Math.min(0.72, norm * 0.68);
+  const innerAlpha = Math.min(0.9, norm * 0.85);
+  const centerBloom = Math.min(0.45, norm * 0.42);
   return {
     bg: `rgb(${c.r}, ${c.g}, ${c.b})`,
-    glow: `0 0 16px rgba(${c.r}, ${c.g}, ${c.b}, ${alpha.toFixed(2)}), inset 0 0 8px rgba(255,255,255,0.22)`,
+    glow: `0 0 ${Math.round(8 + norm * 16)}px rgba(${c.r}, ${c.g}, ${c.b}, ${outerAlpha.toFixed(2)}), 0 0 4px rgba(${c.r}, ${c.g}, ${c.b}, ${innerAlpha.toFixed(2)}), inset 0 0 12px rgba(255,255,255,${centerBloom.toFixed(2)})`,
   };
 }
 

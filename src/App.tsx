@@ -175,6 +175,7 @@ export default function App() {
   const [selectedOutputId, setSelectedOutputId] = useState<string>('');
   const [midiFps, setMidiFps] = useState<number>(45);
   const [midiLogs, setMidiLogs] = useState<MidiLogEntry[]>([]);
+  const [rippleAutoPlay, setRippleAutoPlay] = useState<boolean>(false);
 
   // Engine refs
   const audioRef = useRef<TabmeterAudioEngine | null>(null);
@@ -197,6 +198,8 @@ export default function App() {
   modelRef.current = model;
   const midiFpsRef = useRef(midiFps);
   midiFpsRef.current = midiFps;
+  const sourceTypeRef = useRef(sourceType);
+  sourceTypeRef.current = sourceType;
   const pressedPadsRef = useRef<Set<string>>(new Set());
   const sweepUntilRef = useRef<number>(0);
 
@@ -420,9 +423,13 @@ export default function App() {
       } else if (activeEngine === 'ripple') {
         renderOutput = rippleRef.current!.render(activeRipple, activeModel, now, true);
       } else if (activeEngine === 'combined') {
-        const audioOut = renderVisualizerFrame(audioFrame, activeSettings, activeModel);
         const rippleOut = rippleRef.current!.render(activeRipple, activeModel, now, true);
-        renderOutput = blendVisualizerOutputs(audioOut, rippleOut);
+        if (sourceTypeRef.current === 'none') {
+          renderOutput = rippleOut;
+        } else {
+          const audioOut = renderVisualizerFrame(audioFrame, activeSettings, activeModel);
+          renderOutput = blendVisualizerOutputs(audioOut, rippleOut);
+        }
       } else {
         renderOutput = renderVisualizerFrame(audioFrame, activeSettings, activeModel);
       }
@@ -576,14 +583,40 @@ export default function App() {
   );
 
   const handleDemoBurst = useCallback(() => {
-    const now = performance.now();
-    const r = Math.floor(Math.random() * 4) + 2;
-    const c = Math.floor(Math.random() * 4) + 2;
-    rippleRef.current?.triggerPad(r, c, 127, rippleSettingsRef.current, now);
-    window.setTimeout(() => {
-      rippleRef.current?.releasePad(r, c, performance.now());
-    }, 280);
+    const hits: Array<[number, number, number, number]> = [
+      [Math.floor(Math.random() * 4) + 2, Math.floor(Math.random() * 4) + 2, 127, 0],
+      [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1, 108, 220],
+      [Math.floor(Math.random() * 6) + 1, Math.floor(Math.random() * 6) + 1, 118, 460],
+    ];
+    hits.forEach(([r, c, vel, delayMs]) => {
+      window.setTimeout(() => {
+        rippleRef.current?.triggerPad(r, c, vel, rippleSettingsRef.current, performance.now());
+        window.setTimeout(() => {
+          rippleRef.current?.releasePad(r, c, performance.now());
+        }, 260);
+      }, delayMs);
+    });
   }, []);
+
+  // Continuous rhythmic Auto Demo loop when enabled
+  useEffect(() => {
+    if (!rippleAutoPlay) return;
+    if (engineModeRef.current === 'audio') {
+      setEngineMode('ripple');
+    }
+    const fire = () => {
+      const r = Math.floor(Math.random() * 6) + 1;
+      const c = Math.floor(Math.random() * 6) + 1;
+      const vel = 90 + Math.floor(Math.random() * 38);
+      rippleRef.current?.triggerPad(r, c, vel, rippleSettingsRef.current, performance.now());
+      window.setTimeout(() => {
+        rippleRef.current?.releasePad(r, c, performance.now());
+      }, 280);
+    };
+    fire();
+    const id = window.setInterval(fire, 620);
+    return () => window.clearInterval(id);
+  }, [rippleAutoPlay]);
 
   const handleRunSweepTest = useCallback(() => {
     sweepUntilRef.current = performance.now() + 1400;
@@ -855,6 +888,8 @@ export default function App() {
                 rippleSettings={rippleSettings}
                 onChangeRipple={handleChangeRipple}
                 onDemoBurst={handleDemoBurst}
+                autoPlay={rippleAutoPlay}
+                onToggleAutoPlay={() => setRippleAutoPlay((prev) => !prev)}
                 dawRelay={dawRelay}
                 onChangeDawPreset={handleChangeDawPreset}
                 onOpenNoteMapper={() => setActiveTab('midi')}
