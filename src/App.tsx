@@ -15,6 +15,7 @@ import {
   AudioSourceType,
   DawRelaySettings,
   LaunchpadModelId,
+  MarqueeSettings,
   MidiDeviceInfo,
   MidiLogEntry,
   NoteMapPresetId,
@@ -31,6 +32,10 @@ import {
   samplePaletteColor,
   VISUALIZER_MODES,
 } from './visualizers/modes';
+import {
+  compositeMarqueeOverAudio,
+  LaunchpadMarqueeEngine,
+} from './visualizers/marqueeEngine';
 import {
   blendVisualizerOutputs,
   LaunchpadRippleEngine,
@@ -61,6 +66,23 @@ const DEFAULT_RIPPLE_SETTINGS: RippleSettings = {
   padSynthEnabled: false,
 };
 
+const DEFAULT_MARQUEE_SETTINGS: MarqueeSettings = {
+  text: 'DIZZLEMETERS',
+  speed: 7.5,
+  direction: 'left',
+  colorMode: 'solid',
+  textHue: 192,
+  secondaryHue: 300,
+  bgEnabled: false,
+  bgHue: 220,
+  bgOpacity: 0.16,
+  brightness: 0.95,
+  paused: false,
+  gapCols: 4,
+  smoothScroll: true,
+  audioBackdrop: false,
+};
+
 const DEFAULT_DAW_RELAY: DawRelaySettings = {
   enabled: false,
   outputId: '',
@@ -78,6 +100,7 @@ function loadStoredSettings(): {
   engineMode: StudioEngineMode;
   settings: VisualizerSettings;
   rippleSettings: RippleSettings;
+  marqueeSettings: MarqueeSettings;
 } {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
@@ -87,6 +110,7 @@ function loadStoredSettings(): {
         engineMode: 'combined',
         settings: DEFAULT_SETTINGS,
         rippleSettings: DEFAULT_RIPPLE_SETTINGS,
+        marqueeSettings: DEFAULT_MARQUEE_SETTINGS,
       };
     }
     const parsed = JSON.parse(raw);
@@ -98,11 +122,13 @@ function loadStoredSettings(): {
       engineMode:
         parsed.engineMode === 'audio' ||
         parsed.engineMode === 'ripple' ||
-        parsed.engineMode === 'combined'
+        parsed.engineMode === 'combined' ||
+        parsed.engineMode === 'marquee'
           ? parsed.engineMode
           : 'combined',
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
       rippleSettings: { ...DEFAULT_RIPPLE_SETTINGS, ...(parsed.rippleSettings || {}) },
+      marqueeSettings: { ...DEFAULT_MARQUEE_SETTINGS, ...(parsed.marqueeSettings || {}) },
     };
   } catch {
     return {
@@ -110,6 +136,7 @@ function loadStoredSettings(): {
       engineMode: 'combined',
       settings: DEFAULT_SETTINGS,
       rippleSettings: DEFAULT_RIPPLE_SETTINGS,
+      marqueeSettings: DEFAULT_MARQUEE_SETTINGS,
     };
   }
 }
@@ -156,6 +183,7 @@ export default function App() {
   const [model, setModel] = useState<LaunchpadModelId>(initial.model);
   const [settings, setSettings] = useState<VisualizerSettings>(initial.settings);
   const [rippleSettings, setRippleSettings] = useState<RippleSettings>(initial.rippleSettings);
+  const [marqueeSettings, setMarqueeSettings] = useState<MarqueeSettings>(initial.marqueeSettings);
   const [dawRelay, setDawRelay] = useState<DawRelaySettings>(loadStoredDawRelay);
   const [presets, setPresets] = useState<TabmeterPreset[]>(loadStoredPresets);
 
@@ -183,6 +211,7 @@ export default function App() {
   const padSynthRef = useRef<PadSynthEngine | null>(null);
   const midiRef = useRef<LaunchpadMidiEngine | null>(null);
   const rippleRef = useRef<LaunchpadRippleEngine | null>(null);
+  const marqueeRef = useRef<LaunchpadMarqueeEngine | null>(null);
   const gridRef = useRef<LaunchpadGridHandle | null>(null);
   const stripRef = useRef<SpectrumStripHandle | null>(null);
   const scopeRef = useRef<OscilloscopeStripHandle | null>(null);
@@ -194,6 +223,8 @@ export default function App() {
   settingsRef.current = settings;
   const rippleSettingsRef = useRef(rippleSettings);
   rippleSettingsRef.current = rippleSettings;
+  const marqueeSettingsRef = useRef(marqueeSettings);
+  marqueeSettingsRef.current = marqueeSettings;
   const dawRelayRef = useRef(dawRelay);
   dawRelayRef.current = dawRelay;
   const modelRef = useRef(model);
@@ -209,18 +240,19 @@ export default function App() {
   if (!padSynthRef.current) padSynthRef.current = new PadSynthEngine();
   if (!midiRef.current) midiRef.current = new LaunchpadMidiEngine();
   if (!rippleRef.current) rippleRef.current = new LaunchpadRippleEngine();
+  if (!marqueeRef.current) marqueeRef.current = new LaunchpadMarqueeEngine();
 
   // Persist settings, DAW map, and presets
   useEffect(() => {
     try {
       localStorage.setItem(
         SETTINGS_STORAGE_KEY,
-        JSON.stringify({ model, engineMode, settings, rippleSettings })
+        JSON.stringify({ model, engineMode, settings, rippleSettings, marqueeSettings })
       );
     } catch {
       // ignore storage quota errors
     }
-  }, [model, engineMode, settings, rippleSettings]);
+  }, [model, engineMode, settings, rippleSettings, marqueeSettings]);
 
   useEffect(() => {
     try {
@@ -272,7 +304,9 @@ export default function App() {
 
   // Top-row hardware/virtual control handler
   const handleTopButtonClick = useCallback((col: number) => {
-    if (engineModeRef.current === 'ripple' || engineModeRef.current === 'combined') {
+    if (engineModeRef.current === 'marquee') {
+      marqueeRef.current?.jumpToProgress(col / 7);
+    } else if (engineModeRef.current === 'ripple' || engineModeRef.current === 'combined') {
       const pat = RIPPLE_PATTERNS[col];
       if (pat) {
         setRippleSettings((prev) => ({ ...prev, pattern: pat.id }));
@@ -285,6 +319,33 @@ export default function App() {
   // Right-column hardware/virtual control handler
   const handleSideButtonClick = useCallback((row: number) => {
     if (engineModeRef.current === 'audio') return;
+    if (engineModeRef.current === 'marquee') {
+      if (row === 1) {
+        marqueeRef.current?.restart();
+        return;
+      }
+      setMarqueeSettings((prev) => {
+        switch (row) {
+          case 0:
+            return { ...prev, paused: !prev.paused };
+          case 2:
+            return { ...prev, speed: Math.min(20, Number((prev.speed + 1).toFixed(1))) };
+          case 3:
+            return { ...prev, speed: Math.max(2, Number((prev.speed - 1).toFixed(1))) };
+          case 4:
+            return { ...prev, textHue: (prev.textHue + 24) % 360 };
+          case 5:
+            return { ...prev, textHue: (prev.textHue - 24 + 360) % 360 };
+          case 6:
+            return { ...prev, brightness: Math.min(1.0, Number((prev.brightness + 0.1).toFixed(2))) };
+          case 7:
+            return { ...prev, brightness: Math.max(0.2, Number((prev.brightness - 0.1).toFixed(2))) };
+          default:
+            return prev;
+        }
+      });
+      return;
+    }
     setRippleSettings((prev) => {
       switch (row) {
         case 0:
@@ -422,6 +483,20 @@ export default function App() {
           samplePaletteColor(activeSettings.palette, (i / 7 + progress) % 1)
         );
         renderOutput = { grid, topRow: bar, rightCol: bar };
+      } else if (activeEngine === 'marquee') {
+        const activeMarquee = marqueeSettingsRef.current;
+        const marqueeOut = marqueeRef.current!.render(
+          activeMarquee,
+          activeModel,
+          now,
+          sourceTypeRef.current !== 'none' ? audioFrame : undefined
+        );
+        if (activeMarquee.audioBackdrop && sourceTypeRef.current !== 'none') {
+          const audioOut = renderVisualizerFrame(audioFrame, activeSettings, activeModel);
+          renderOutput = compositeMarqueeOverAudio(audioOut, marqueeOut);
+        } else {
+          renderOutput = marqueeOut;
+        }
       } else if (activeEngine === 'ripple') {
         renderOutput = rippleRef.current!.render(activeRipple, activeModel, now, true);
       } else if (activeEngine === 'combined') {
@@ -640,6 +715,14 @@ export default function App() {
     setRippleSettings((prev) => ({ ...prev, ...patch }));
   }, []);
 
+  const handleChangeMarquee = useCallback((patch: Partial<MarqueeSettings>) => {
+    setMarqueeSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleRestartMarquee = useCallback(() => {
+    marqueeRef.current?.restart();
+  }, []);
+
   const handleChangeDawRelay = useCallback((patch: Partial<DawRelaySettings>) => {
     setDawRelay((prev) => {
       const next = { ...prev, ...patch };
@@ -679,11 +762,12 @@ export default function App() {
         engineMode,
         settings,
         rippleSettings,
+        marqueeSettings,
         createdAt: Date.now(),
       };
       setPresets((prev) => [next, ...prev]);
     },
-    [model, engineMode, settings, rippleSettings]
+    [model, engineMode, settings, rippleSettings, marqueeSettings]
   );
 
   const handleLoadPreset = useCallback(
@@ -691,6 +775,7 @@ export default function App() {
       if (preset.engineMode) setEngineMode(preset.engineMode);
       setSettings(preset.settings);
       if (preset.rippleSettings) setRippleSettings(preset.rippleSettings);
+      if (preset.marqueeSettings) setMarqueeSettings(preset.marqueeSettings);
       handleChangeModel(preset.model);
     },
     [handleChangeModel]
@@ -826,7 +911,9 @@ export default function App() {
               <span>{LAUNCHPAD_PROFILES[model].name}</span>
               <span aria-hidden="true">·</span>
               <span>
-                {engineMode === 'ripple'
+                {engineMode === 'marquee'
+                  ? `Marquee (${marqueeSettings.direction})`
+                  : engineMode === 'ripple'
                   ? `Ripple (${RIPPLE_PATTERNS.find((p) => p.id === rippleSettings.pattern)?.name})`
                   : engineMode === 'combined'
                   ? `${VISUALIZER_MODES.find((m) => m.id === settings.mode)?.name} + ${
@@ -835,7 +922,14 @@ export default function App() {
                   : `${VISUALIZER_MODES.find((m) => m.id === settings.mode)?.name} Mode`}
               </span>
               <span aria-hidden="true">·</span>
-              <span>{COLOR_PALETTES[settings.palette].name}</span>
+              <span>
+                {engineMode === 'marquee'
+                  ? marqueeSettings.colorMode === 'audio_reactive'
+                    ? 'Audio Reactive'
+                    : marqueeSettings.colorMode.charAt(0).toUpperCase() +
+                      marqueeSettings.colorMode.slice(1)
+                  : COLOR_PALETTES[settings.palette].name}
+              </span>
               <span aria-hidden="true">·</span>
               <span className="font-mono text-slate-300">{selectedOutputName}</span>
             </p>
@@ -891,6 +985,9 @@ export default function App() {
                 onChangeSettings={handleChangeSettings}
                 rippleSettings={rippleSettings}
                 onChangeRipple={handleChangeRipple}
+                marqueeSettings={marqueeSettings}
+                onChangeMarquee={handleChangeMarquee}
+                onRestartMarquee={handleRestartMarquee}
                 onDemoBurst={handleDemoBurst}
                 autoPlay={rippleAutoPlay}
                 onToggleAutoPlay={() => setRippleAutoPlay((prev) => !prev)}

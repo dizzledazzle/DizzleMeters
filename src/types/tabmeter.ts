@@ -22,7 +22,28 @@ export interface LaunchpadProfile {
   notes: string;
 }
 
-export type StudioEngineMode = 'audio' | 'ripple' | 'combined';
+export type StudioEngineMode = 'audio' | 'ripple' | 'combined' | 'marquee';
+
+export type MarqueeDirection = 'left' | 'right' | 'bounce' | 'static';
+
+export type MarqueeColorMode = 'solid' | 'rainbow' | 'gradient' | 'audio_reactive';
+
+export interface MarqueeSettings {
+  text: string;
+  speed: number; // columns per second (2..20)
+  direction: MarqueeDirection;
+  colorMode: MarqueeColorMode;
+  textHue: number; // 0..360
+  secondaryHue: number; // 0..360 (used for gradient mode)
+  bgEnabled: boolean;
+  bgHue: number; // 0..360
+  bgOpacity: number; // 0.05..0.5
+  brightness: number; // 0.2..1.0
+  paused: boolean;
+  gapCols: number; // 1..10 blank columns between loops
+  smoothScroll: boolean;
+  audioBackdrop: boolean;
+}
 
 export type VisualizerModeId = 'spectrum' | 'peaks' | 'butterfly' | 'vu' | 'pulse';
 
@@ -122,6 +143,7 @@ export interface TabmeterPreset {
   engineMode?: StudioEngineMode;
   settings: VisualizerSettings;
   rippleSettings?: RippleSettings;
+  marqueeSettings?: MarqueeSettings;
   createdAt: number;
 }
 

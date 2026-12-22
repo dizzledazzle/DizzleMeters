@@ -6,10 +6,10 @@ export const GuideView: React.FC = () => {
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="bg-[#12161F] border border-white/10 rounded-xl p-6">
         <h2 className="text-lg font-semibold text-slate-100 mb-2">
-          How DizzleMeters & Launchpad Ripple Work
+          How DizzleMeters Works
         </h2>
         <p className="text-sm text-slate-400 leading-relaxed">
-          This studio unifies real-time browser audio metering (DizzleMeters) with standalone interactive LED animations and DAW note relaying (Launchpad Ripple) over Web Audio and USB Web MIDI.
+          This studio unifies real-time browser audio metering (DizzleMeters), interactive LED animations and DAW note relaying (Launchpad Ripple), and scrolling bitmap text (LED Marquee) over Web Audio and USB Web MIDI.
         </p>
 
         <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">

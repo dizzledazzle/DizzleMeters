@@ -20,6 +20,7 @@ import {
   ColorPaletteId,
   DawRelaySettings,
   LaunchpadModelId,
+  MarqueeSettings,
   NoteMapPresetId,
   RippleSettings,
   StudioEngineMode,
@@ -28,6 +29,7 @@ import {
   VisualizerSettings,
 } from '../types/tabmeter';
 import { COLOR_PALETTES, VISUALIZER_MODES } from '../visualizers/modes';
+import { MarqueeSection } from './MarqueeSection';
 import { RippleSection } from './RippleSection';
 
 interface ControlRackProps {
@@ -53,6 +55,9 @@ interface ControlRackProps {
   onChangeSettings: (patch: Partial<VisualizerSettings>) => void;
   rippleSettings: RippleSettings;
   onChangeRipple: (patch: Partial<RippleSettings>) => void;
+  marqueeSettings: MarqueeSettings;
+  onChangeMarquee: (patch: Partial<MarqueeSettings>) => void;
+  onRestartMarquee: () => void;
   onDemoBurst: () => void;
   autoPlay: boolean;
   onToggleAutoPlay: () => void;
@@ -97,6 +102,9 @@ export const ControlRack: React.FC<ControlRackProps> = ({
   onChangeSettings,
   rippleSettings,
   onChangeRipple,
+  marqueeSettings,
+  onChangeMarquee,
+  onRestartMarquee,
   onDemoBurst,
   autoPlay,
   onToggleAutoPlay,
@@ -129,7 +137,11 @@ export const ControlRack: React.FC<ControlRackProps> = ({
     setPresetName('');
   };
 
-  const showAudioSections = engineMode === 'audio' || engineMode === 'combined';
+  const isMarqueeMode = engineMode === 'marquee';
+  const showAudioSections =
+    engineMode === 'audio' ||
+    engineMode === 'combined' ||
+    (isMarqueeMode && (marqueeSettings.audioBackdrop || marqueeSettings.colorMode === 'audio_reactive'));
   const showRippleSections = engineMode === 'ripple' || engineMode === 'combined';
 
   return (
@@ -143,15 +155,17 @@ export const ControlRack: React.FC<ControlRackProps> = ({
               ? 'DizzleMeters Audio'
               : engineMode === 'ripple'
               ? 'Launchpad Ripple'
+              : engineMode === 'marquee'
+              ? 'LED Text Marquee'
               : 'Audio + Ripple Overlay'}
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#0E1117] rounded-lg border border-white/8">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#0E1117] rounded-lg border border-white/8">
           <button
             type="button"
             onClick={() => onChangeEngineMode('audio')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               engineMode === 'audio'
                 ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -162,7 +176,7 @@ export const ControlRack: React.FC<ControlRackProps> = ({
           <button
             type="button"
             onClick={() => onChangeEngineMode('ripple')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               engineMode === 'ripple'
                 ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -173,7 +187,7 @@ export const ControlRack: React.FC<ControlRackProps> = ({
           <button
             type="button"
             onClick={() => onChangeEngineMode('combined')}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               engineMode === 'combined'
                 ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -181,8 +195,28 @@ export const ControlRack: React.FC<ControlRackProps> = ({
           >
             Audio + Ripple
           </button>
+          <button
+            type="button"
+            onClick={() => onChangeEngineMode('marquee')}
+            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              engineMode === 'marquee'
+                ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Marquee
+          </button>
         </div>
       </section>
+
+      {/* Marquee Controls */}
+      {isMarqueeMode && (
+        <MarqueeSection
+          marqueeSettings={marqueeSettings}
+          onChangeMarquee={onChangeMarquee}
+          onRestartMarquee={onRestartMarquee}
+        />
+      )}
 
       {/* Ripple FX Controls (when Ripple or Combined) */}
       {showRippleSections && (
@@ -418,14 +452,25 @@ export const ControlRack: React.FC<ControlRackProps> = ({
         ) : (
           <div>
             <h2 className="text-sm font-semibold text-slate-100 mb-2.5">Hardware Controls</h2>
-            <div className="text-xs text-slate-400 space-y-2 leading-relaxed">
-              <p>
-                <span className="text-slate-200 font-medium">Top Row (1–8):</span> Switches between Ripple, Cross, Fireworks, Wave, Spiral, Pulse, Rain, and Checker.
-              </p>
-              <p>
-                <span className="text-slate-200 font-medium">Right Column:</span> Steps Base Hue, Wave Speed, Trail Length, and Brightness up or down live.
-              </p>
-            </div>
+            {isMarqueeMode ? (
+              <div className="text-xs text-slate-400 space-y-2 leading-relaxed">
+                <p>
+                  <span className="text-slate-200 font-medium">Top Row (1–8):</span> Displays live scroll progress — tap any button to jump straight to that point in the message.
+                </p>
+                <p>
+                  <span className="text-slate-200 font-medium">Right Column:</span> Play/Pause, Restart, and step Scroll Speed, Text Hue, and Brightness up or down live.
+                </p>
+              </div>
+            ) : (
+              <div className="text-xs text-slate-400 space-y-2 leading-relaxed">
+                <p>
+                  <span className="text-slate-200 font-medium">Top Row (1–8):</span> Switches between Ripple, Cross, Fireworks, Wave, Spiral, Pulse, Rain, and Checker.
+                </p>
+                <p>
+                  <span className="text-slate-200 font-medium">Right Column:</span> Steps Base Hue, Wave Speed, Trail Length, and Brightness up or down live.
+                </p>
+              </div>
+            )}
           </div>
         )}
 
@@ -629,7 +674,9 @@ export const ControlRack: React.FC<ControlRackProps> = ({
                     {p.name}
                   </div>
                   <div className="text-[11px] text-slate-500 truncate">
-                    {p.engineMode === 'ripple'
+                    {p.engineMode === 'marquee'
+                      ? `Marquee${p.marqueeSettings?.text ? ` (${p.marqueeSettings.text})` : ''}`
+                      : p.engineMode === 'ripple'
                       ? 'Ripple FX'
                       : p.engineMode === 'combined'
                       ? 'Audio + Ripple'
