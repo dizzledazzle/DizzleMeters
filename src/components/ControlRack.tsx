@@ -20,6 +20,8 @@ import {
   ColorPaletteId,
   DawRelaySettings,
   LaunchpadModelId,
+  LightshowEffectId,
+  LightshowSettings,
   MarqueeSettings,
   NoteMapPresetId,
   RippleSettings,
@@ -28,7 +30,9 @@ import {
   VisualizerModeId,
   VisualizerSettings,
 } from '../types/tabmeter';
+import { LIGHTSHOW_EFFECTS } from '../visualizers/lightshowEngine';
 import { COLOR_PALETTES, VISUALIZER_MODES } from '../visualizers/modes';
+import { LightshowSection } from './LightshowSection';
 import { MarqueeSection } from './MarqueeSection';
 import { RippleSection } from './RippleSection';
 
@@ -58,6 +62,8 @@ interface ControlRackProps {
   marqueeSettings: MarqueeSettings;
   onChangeMarquee: (patch: Partial<MarqueeSettings>) => void;
   onRestartMarquee: () => void;
+  lightshowSettings: LightshowSettings;
+  onChangeLightshow: (patch: Partial<LightshowSettings>) => void;
   onDemoBurst: () => void;
   autoPlay: boolean;
   onToggleAutoPlay: () => void;
@@ -105,6 +111,8 @@ export const ControlRack: React.FC<ControlRackProps> = ({
   marqueeSettings,
   onChangeMarquee,
   onRestartMarquee,
+  lightshowSettings,
+  onChangeLightshow,
   onDemoBurst,
   autoPlay,
   onToggleAutoPlay,
@@ -138,10 +146,12 @@ export const ControlRack: React.FC<ControlRackProps> = ({
   };
 
   const isMarqueeMode = engineMode === 'marquee';
+  const isLightshowMode = engineMode === 'lightshow';
   const showAudioSections =
     engineMode === 'audio' ||
     engineMode === 'combined' ||
-    (isMarqueeMode && (marqueeSettings.audioBackdrop || marqueeSettings.colorMode === 'audio_reactive'));
+    (isMarqueeMode && (marqueeSettings.audioBackdrop || marqueeSettings.colorMode === 'audio_reactive')) ||
+    (isLightshowMode && lightshowSettings.colorMode === 'audio');
   const showRippleSections = engineMode === 'ripple' || engineMode === 'combined';
 
   return (
@@ -157,26 +167,28 @@ export const ControlRack: React.FC<ControlRackProps> = ({
               ? 'Launchpad Ripple'
               : engineMode === 'marquee'
               ? 'LED Text Marquee'
+              : engineMode === 'lightshow'
+              ? 'Ambient Lightshow'
               : 'Audio + Ripple Overlay'}
           </span>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1 bg-[#0E1117] rounded-lg border border-white/8">
+        <div className="grid grid-cols-3 sm:grid-cols-5 gap-1 p-1 bg-[#0E1117] rounded-lg border border-white/8">
           <button
             type="button"
             onClick={() => onChangeEngineMode('audio')}
-            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               engineMode === 'audio'
                 ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Audio Meter
+            Audio
           </button>
           <button
             type="button"
             onClick={() => onChangeEngineMode('ripple')}
-            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               engineMode === 'ripple'
                 ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -187,18 +199,18 @@ export const ControlRack: React.FC<ControlRackProps> = ({
           <button
             type="button"
             onClick={() => onChangeEngineMode('combined')}
-            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               engineMode === 'combined'
                 ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Audio + Ripple
+            Audio + FX
           </button>
           <button
             type="button"
             onClick={() => onChangeEngineMode('marquee')}
-            className={`px-2.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+            className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
               engineMode === 'marquee'
                 ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
@@ -206,8 +218,27 @@ export const ControlRack: React.FC<ControlRackProps> = ({
           >
             Marquee
           </button>
+          <button
+            type="button"
+            onClick={() => onChangeEngineMode('lightshow')}
+            className={`px-2 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+              engineMode === 'lightshow'
+                ? 'bg-[#1D2433] text-cyan-300 shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Lightshow
+          </button>
         </div>
       </section>
+
+      {/* Lightshow Controls */}
+      {isLightshowMode && (
+        <LightshowSection
+          lightshowSettings={lightshowSettings}
+          onChangeLightshow={onChangeLightshow}
+        />
+      )}
 
       {/* Marquee Controls */}
       {isMarqueeMode && (
@@ -452,7 +483,16 @@ export const ControlRack: React.FC<ControlRackProps> = ({
         ) : (
           <div>
             <h2 className="text-sm font-semibold text-slate-100 mb-2.5">Hardware Controls</h2>
-            {isMarqueeMode ? (
+            {isLightshowMode ? (
+              <div className="text-xs text-slate-400 space-y-2 leading-relaxed">
+                <p>
+                  <span className="text-slate-200 font-medium">Top Row (1–8):</span> Switches between Plasma, Matrix, Fire, Aurora, Breathe, Sweep, Stars, and Snake live.
+                </p>
+                <p>
+                  <span className="text-slate-200 font-medium">Right Column:</span> Toggle Auto-Cycle or Audio Sync, and step Hue, Speed, and Brightness.
+                </p>
+              </div>
+            ) : isMarqueeMode ? (
               <div className="text-xs text-slate-400 space-y-2 leading-relaxed">
                 <p>
                   <span className="text-slate-200 font-medium">Top Row (1–8):</span> Displays live scroll progress — tap any button to jump straight to that point in the message.
@@ -609,26 +649,57 @@ export const ControlRack: React.FC<ControlRackProps> = ({
             </div>
           </div>
 
-          <div className="mt-4 pt-3 border-t border-white/6 flex flex-wrap items-center gap-5">
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.dimIdlePads}
-                onChange={(e) => onChangeSettings({ dimIdlePads: e.target.checked })}
-                className="accent-cyan-400 rounded"
-              />
-              Subtle Idle Backlight
-            </label>
+          <div className="mt-4 pt-3 border-t border-white/6 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-wrap items-center gap-5">
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.dimIdlePads}
+                  onChange={(e) => onChangeSettings({ dimIdlePads: e.target.checked })}
+                  className="accent-cyan-400 rounded"
+                />
+                Subtle Idle Backlight
+              </label>
 
-            <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={settings.mirrorHorizontal}
-                onChange={(e) => onChangeSettings({ mirrorHorizontal: e.target.checked })}
-                className="accent-cyan-400 rounded"
-              />
-              Flip Frequency Axis
-            </label>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={settings.mirrorHorizontal}
+                  onChange={(e) => onChangeSettings({ mirrorHorizontal: e.target.checked })}
+                  className="accent-cyan-400 rounded"
+                />
+                Flip Frequency Axis
+              </label>
+            </div>
+
+            {engineMode === 'audio' && (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-slate-400">Standby:</span>
+                <select
+                  value={lightshowSettings.standbyEnabled ? lightshowSettings.effect : 'off'}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    if (val === 'off') {
+                      onChangeLightshow({ standbyEnabled: false });
+                    } else {
+                      onChangeLightshow({
+                        standbyEnabled: true,
+                        effect: val as LightshowEffectId,
+                      });
+                    }
+                  }}
+                  aria-label="Standby animation when no audio is connected"
+                  className="bg-[#0E1117] border border-white/10 rounded-md px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-cyan-400"
+                >
+                  <option value="off">Off (Dark)</option>
+                  {LIGHTSHOW_EFFECTS.map((ef) => (
+                    <option key={ef.id} value={ef.id}>
+                      {ef.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
         </section>
       )}
@@ -674,7 +745,9 @@ export const ControlRack: React.FC<ControlRackProps> = ({
                     {p.name}
                   </div>
                   <div className="text-[11px] text-slate-500 truncate">
-                    {p.engineMode === 'marquee'
+                    {p.engineMode === 'lightshow'
+                      ? `Lightshow${p.lightshowSettings ? ` (${LIGHTSHOW_EFFECTS.find((e) => e.id === p.lightshowSettings?.effect)?.name})` : ''}`
+                      : p.engineMode === 'marquee'
                       ? `Marquee${p.marqueeSettings?.text ? ` (${p.marqueeSettings.text})` : ''}`
                       : p.engineMode === 'ripple'
                       ? 'Ripple FX'

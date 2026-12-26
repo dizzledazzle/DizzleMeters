@@ -116,6 +116,9 @@ export const MidiMonitorView: React.FC<MidiMonitorViewProps> = ({
                     </option>
                   ))}
                 </select>
+                <p className="mt-1.5 text-[11px] text-slate-500">
+                  Windows: pick <span className="font-mono text-slate-400">MIDIOUT2 (...)</span> for LEDs. macOS: pick the <span className="font-mono text-slate-400">MIDI Out</span> port (not DAW).
+                </p>
               </div>
 
               <div>

@@ -36,9 +36,11 @@ function rgbToStyle(c: RGBColor): { bg: string; glow: string } {
 const TOP_LABELS_AUDIO = ['▲', '▼', '◀', '▶', 'Sess', 'Drum', 'Keys', 'User'];
 const TOP_LABELS_RIPPLE = ['Rpl', 'Crs', 'Frw', 'Wav', 'Spr', 'Pls', 'Rain', 'Chk'];
 const TOP_LABELS_MARQUEE = ['1', '2', '3', '4', '5', '6', '7', '8'];
+const TOP_LABELS_LIGHTSHOW = ['Plsm', 'Mtrx', 'Fire', 'Aura', 'Brth', 'Swep', 'Star', 'Snak'];
 const SIDE_LABELS_AUDIO = ['>', '>', '>', '>', '>', '>', '>', 'Stop'];
 const SIDE_LABELS_RIPPLE = ['H+', 'H-', 'S+', 'S-', 'T+', 'T-', 'B+', 'B-'];
 const SIDE_LABELS_MARQUEE = ['⏯', '↺', 'S+', 'S-', 'H+', 'H-', 'B+', 'B-'];
+const SIDE_LABELS_LIGHTSHOW = ['Cyc', 'Aud', 'H+', 'H-', 'S+', 'S-', 'B+', 'B-'];
 
 export const LaunchpadGrid = forwardRef<LaunchpadGridHandle, LaunchpadGridProps>(
   ({ model, engineMode, onPadPointer, onTopButtonClick, onSideButtonClick }, ref) => {
@@ -85,12 +87,17 @@ export const LaunchpadGrid = forwardRef<LaunchpadGridHandle, LaunchpadGridProps>
     const isRoundCtrl = profile.topButtonShape === 'round';
     const isRippleActive = engineMode === 'ripple' || engineMode === 'combined';
     const isMarqueeActive = engineMode === 'marquee';
-    const topLabels = isMarqueeActive
+    const isLightshowActive = engineMode === 'lightshow';
+    const topLabels = isLightshowActive
+      ? TOP_LABELS_LIGHTSHOW
+      : isMarqueeActive
       ? TOP_LABELS_MARQUEE
       : isRippleActive
       ? TOP_LABELS_RIPPLE
       : TOP_LABELS_AUDIO;
-    const sideLabels = isMarqueeActive
+    const sideLabels = isLightshowActive
+      ? SIDE_LABELS_LIGHTSHOW
+      : isMarqueeActive
       ? SIDE_LABELS_MARQUEE
       : isRippleActive
       ? SIDE_LABELS_RIPPLE
@@ -129,7 +136,9 @@ export const LaunchpadGrid = forwardRef<LaunchpadGridHandle, LaunchpadGridProps>
                     'inset 0 1px 0 rgba(255,255,255,0.06), inset 0 -2px 4px rgba(0,0,0,0.45)',
                 }}
                 title={
-                  isMarqueeActive
+                  isLightshowActive
+                    ? `Animation: ${topLabels[col]}`
+                    : isMarqueeActive
                     ? `Jump to ${Math.round((col / 7) * 100)}%`
                     : isRippleActive
                     ? `Pattern: ${topLabels[col]}`
@@ -195,7 +204,9 @@ export const LaunchpadGrid = forwardRef<LaunchpadGridHandle, LaunchpadGridProps>
                       'inset 0 1px 0 rgba(255,255,255,0.06), inset 0 -2px 4px rgba(0,0,0,0.45)',
                   }}
                   title={
-                    isMarqueeActive
+                    isLightshowActive
+                      ? `Lightshow: ${['Toggle Auto-Cycle', 'Toggle Audio Sync', 'Hue +', 'Hue -', 'Speed +', 'Speed -', 'Brightness +', 'Brightness -'][row]}`
+                      : isMarqueeActive
                       ? `Marquee: ${['Play / Pause', 'Restart', 'Speed +', 'Speed -', 'Hue +', 'Hue -', 'Brightness +', 'Brightness -'][row]}`
                       : isRippleActive
                       ? `Adjust ${sideLabels[row]}`

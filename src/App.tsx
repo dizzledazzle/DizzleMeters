@@ -15,6 +15,7 @@ import {
   AudioSourceType,
   DawRelaySettings,
   LaunchpadModelId,
+  LightshowSettings,
   MarqueeSettings,
   MidiDeviceInfo,
   MidiLogEntry,
@@ -26,6 +27,10 @@ import {
   VisualizerSettings,
   WorkspaceTab,
 } from './types/tabmeter';
+import {
+  LaunchpadLightshowEngine,
+  LIGHTSHOW_EFFECTS,
+} from './visualizers/lightshowEngine';
 import {
   COLOR_PALETTES,
   renderVisualizerFrame,
@@ -83,6 +88,17 @@ const DEFAULT_MARQUEE_SETTINGS: MarqueeSettings = {
   audioBackdrop: false,
 };
 
+const DEFAULT_LIGHTSHOW_SETTINGS: LightshowSettings = {
+  effect: 'aurora',
+  colorMode: 'spectrum',
+  hue: 192,
+  speed: 1.0,
+  brightness: 0.9,
+  autoCycle: false,
+  cycleSeconds: 12,
+  standbyEnabled: true,
+};
+
 const DEFAULT_DAW_RELAY: DawRelaySettings = {
   enabled: false,
   outputId: '',
@@ -101,6 +117,7 @@ function loadStoredSettings(): {
   settings: VisualizerSettings;
   rippleSettings: RippleSettings;
   marqueeSettings: MarqueeSettings;
+  lightshowSettings: LightshowSettings;
 } {
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
@@ -111,6 +128,7 @@ function loadStoredSettings(): {
         settings: DEFAULT_SETTINGS,
         rippleSettings: DEFAULT_RIPPLE_SETTINGS,
         marqueeSettings: DEFAULT_MARQUEE_SETTINGS,
+        lightshowSettings: DEFAULT_LIGHTSHOW_SETTINGS,
       };
     }
     const parsed = JSON.parse(raw);
@@ -123,12 +141,14 @@ function loadStoredSettings(): {
         parsed.engineMode === 'audio' ||
         parsed.engineMode === 'ripple' ||
         parsed.engineMode === 'combined' ||
-        parsed.engineMode === 'marquee'
+        parsed.engineMode === 'marquee' ||
+        parsed.engineMode === 'lightshow'
           ? parsed.engineMode
           : 'combined',
       settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
       rippleSettings: { ...DEFAULT_RIPPLE_SETTINGS, ...(parsed.rippleSettings || {}) },
       marqueeSettings: { ...DEFAULT_MARQUEE_SETTINGS, ...(parsed.marqueeSettings || {}) },
+      lightshowSettings: { ...DEFAULT_LIGHTSHOW_SETTINGS, ...(parsed.lightshowSettings || {}) },
     };
   } catch {
     return {
@@ -137,6 +157,7 @@ function loadStoredSettings(): {
       settings: DEFAULT_SETTINGS,
       rippleSettings: DEFAULT_RIPPLE_SETTINGS,
       marqueeSettings: DEFAULT_MARQUEE_SETTINGS,
+      lightshowSettings: DEFAULT_LIGHTSHOW_SETTINGS,
     };
   }
 }
@@ -184,6 +205,7 @@ export default function App() {
   const [settings, setSettings] = useState<VisualizerSettings>(initial.settings);
   const [rippleSettings, setRippleSettings] = useState<RippleSettings>(initial.rippleSettings);
   const [marqueeSettings, setMarqueeSettings] = useState<MarqueeSettings>(initial.marqueeSettings);
+  const [lightshowSettings, setLightshowSettings] = useState<LightshowSettings>(initial.lightshowSettings);
   const [dawRelay, setDawRelay] = useState<DawRelaySettings>(loadStoredDawRelay);
   const [presets, setPresets] = useState<TabmeterPreset[]>(loadStoredPresets);
 
@@ -198,6 +220,7 @@ export default function App() {
 
   // MIDI state
   const [midiConnected, setMidiConnected] = useState<boolean>(false);
+  const [midiConnecting, setMidiConnecting] = useState<boolean>(false);
   const [sysexGranted, setSysexGranted] = useState<boolean>(false);
   const [midiError, setMidiError] = useState<string | null>(null);
   const [midiOutputs, setMidiOutputs] = useState<MidiDeviceInfo[]>([]);
@@ -210,8 +233,10 @@ export default function App() {
   const audioRef = useRef<TabmeterAudioEngine | null>(null);
   const padSynthRef = useRef<PadSynthEngine | null>(null);
   const midiRef = useRef<LaunchpadMidiEngine | null>(null);
+  const midiStateUnsubRef = useRef<(() => void) | null>(null);
   const rippleRef = useRef<LaunchpadRippleEngine | null>(null);
   const marqueeRef = useRef<LaunchpadMarqueeEngine | null>(null);
+  const lightshowRef = useRef<LaunchpadLightshowEngine | null>(null);
   const gridRef = useRef<LaunchpadGridHandle | null>(null);
   const stripRef = useRef<SpectrumStripHandle | null>(null);
   const scopeRef = useRef<OscilloscopeStripHandle | null>(null);
@@ -225,12 +250,16 @@ export default function App() {
   rippleSettingsRef.current = rippleSettings;
   const marqueeSettingsRef = useRef(marqueeSettings);
   marqueeSettingsRef.current = marqueeSettings;
+  const lightshowSettingsRef = useRef(lightshowSettings);
+  lightshowSettingsRef.current = lightshowSettings;
   const dawRelayRef = useRef(dawRelay);
   dawRelayRef.current = dawRelay;
   const modelRef = useRef(model);
   modelRef.current = model;
   const midiFpsRef = useRef(midiFps);
   midiFpsRef.current = midiFps;
+  const selectedOutputIdRef = useRef(selectedOutputId);
+  selectedOutputIdRef.current = selectedOutputId;
   const sourceTypeRef = useRef(sourceType);
   sourceTypeRef.current = sourceType;
   const pressedPadsRef = useRef<Set<string>>(new Set());
@@ -241,18 +270,26 @@ export default function App() {
   if (!midiRef.current) midiRef.current = new LaunchpadMidiEngine();
   if (!rippleRef.current) rippleRef.current = new LaunchpadRippleEngine();
   if (!marqueeRef.current) marqueeRef.current = new LaunchpadMarqueeEngine();
+  if (!lightshowRef.current) lightshowRef.current = new LaunchpadLightshowEngine();
 
   // Persist settings, DAW map, and presets
   useEffect(() => {
     try {
       localStorage.setItem(
         SETTINGS_STORAGE_KEY,
-        JSON.stringify({ model, engineMode, settings, rippleSettings, marqueeSettings })
+        JSON.stringify({
+          model,
+          engineMode,
+          settings,
+          rippleSettings,
+          marqueeSettings,
+          lightshowSettings,
+        })
       );
     } catch {
       // ignore storage quota errors
     }
-  }, [model, engineMode, settings, rippleSettings, marqueeSettings]);
+  }, [model, engineMode, settings, rippleSettings, marqueeSettings, lightshowSettings]);
 
   useEffect(() => {
     try {
@@ -304,7 +341,13 @@ export default function App() {
 
   // Top-row hardware/virtual control handler
   const handleTopButtonClick = useCallback((col: number) => {
-    if (engineModeRef.current === 'marquee') {
+    if (engineModeRef.current === 'lightshow') {
+      const ef = LIGHTSHOW_EFFECTS[col];
+      if (ef) {
+        lightshowRef.current?.resetCycle(ef.id);
+        setLightshowSettings((prev) => ({ ...prev, effect: ef.id }));
+      }
+    } else if (engineModeRef.current === 'marquee') {
       marqueeRef.current?.jumpToProgress(col / 7);
     } else if (engineModeRef.current === 'ripple' || engineModeRef.current === 'combined') {
       const pat = RIPPLE_PATTERNS[col];
@@ -319,6 +362,34 @@ export default function App() {
   // Right-column hardware/virtual control handler
   const handleSideButtonClick = useCallback((row: number) => {
     if (engineModeRef.current === 'audio') return;
+    if (engineModeRef.current === 'lightshow') {
+      setLightshowSettings((prev) => {
+        switch (row) {
+          case 0:
+            return { ...prev, autoCycle: !prev.autoCycle };
+          case 1:
+            return {
+              ...prev,
+              colorMode: prev.colorMode === 'audio' ? 'spectrum' : 'audio',
+            };
+          case 2:
+            return { ...prev, hue: (prev.hue + 24) % 360 };
+          case 3:
+            return { ...prev, hue: (prev.hue - 24 + 360) % 360 };
+          case 4:
+            return { ...prev, speed: Math.min(2.5, Number((prev.speed + 0.2).toFixed(2))) };
+          case 5:
+            return { ...prev, speed: Math.max(0.3, Number((prev.speed - 0.2).toFixed(2))) };
+          case 6:
+            return { ...prev, brightness: Math.min(1.0, Number((prev.brightness + 0.1).toFixed(2))) };
+          case 7:
+            return { ...prev, brightness: Math.max(0.2, Number((prev.brightness - 0.1).toFixed(2))) };
+          default:
+            return prev;
+        }
+      });
+      return;
+    }
     if (engineModeRef.current === 'marquee') {
       if (row === 1) {
         marqueeRef.current?.restart();
@@ -483,6 +554,13 @@ export default function App() {
           samplePaletteColor(activeSettings.palette, (i / 7 + progress) % 1)
         );
         renderOutput = { grid, topRow: bar, rightCol: bar };
+      } else if (activeEngine === 'lightshow') {
+        renderOutput = lightshowRef.current!.render(
+          lightshowSettingsRef.current,
+          activeModel,
+          now,
+          sourceTypeRef.current !== 'none' ? audioFrame : undefined
+        );
       } else if (activeEngine === 'marquee') {
         const activeMarquee = marqueeSettingsRef.current;
         const marqueeOut = marqueeRef.current!.render(
@@ -502,11 +580,29 @@ export default function App() {
       } else if (activeEngine === 'combined') {
         const rippleOut = rippleRef.current!.render(activeRipple, activeModel, now, true);
         if (sourceTypeRef.current === 'none') {
-          renderOutput = rippleOut;
+          if (lightshowSettingsRef.current.standbyEnabled) {
+            const standbyOut = lightshowRef.current!.render(
+              lightshowSettingsRef.current,
+              activeModel,
+              now
+            );
+            renderOutput = blendVisualizerOutputs(standbyOut, rippleOut);
+          } else {
+            renderOutput = rippleOut;
+          }
         } else {
           const audioOut = renderVisualizerFrame(audioFrame, activeSettings, activeModel);
           renderOutput = blendVisualizerOutputs(audioOut, rippleOut);
         }
+      } else if (
+        sourceTypeRef.current === 'none' &&
+        lightshowSettingsRef.current.standbyEnabled
+      ) {
+        renderOutput = lightshowRef.current!.render(
+          lightshowSettingsRef.current,
+          activeModel,
+          now
+        );
       } else {
         renderOutput = renderVisualizerFrame(audioFrame, activeSettings, activeModel);
       }
@@ -606,36 +702,65 @@ export default function App() {
   // MIDI Handlers
   const handleConnectMidi = useCallback(async () => {
     setMidiError(null);
-    const res = await midiRef.current!.connect();
-    if (!res.ok) {
-      setMidiError(res.error || 'Could not initialize Web MIDI.');
-      return;
-    }
-    setMidiConnected(true);
-    setSysexGranted(res.sysex);
-    setMidiOutputs(res.outputs);
+    setMidiConnecting(true);
+    try {
+      const res = await midiRef.current!.connect();
+      if (!res.ok) {
+        setMidiError(res.error || 'Could not initialize Web MIDI.');
+        return;
+      }
+      setMidiConnected(true);
+      setSysexGranted(res.sysex);
+      setMidiOutputs(res.outputs);
 
-    const lp = res.outputs.find((o) => o.name.toLowerCase().includes('launchpad'));
-    if (lp && !selectedOutputId) {
-      setSelectedOutputId(lp.id);
-      midiRef.current!.selectOutput(lp.id, modelRef.current);
-    }
+      const lp = midiRef.current!.findLaunchpadOutput(res.outputs);
+      if (lp && !selectedOutputId) {
+        const detected = midiRef.current!.detectModelFromPortName(lp.name);
+        const targetModel = detected || modelRef.current;
+        if (detected && detected !== modelRef.current) {
+          setModel(detected);
+        }
+        setSelectedOutputId(lp.id);
+        midiRef.current!.selectOutput(lp.id, targetModel);
+      }
 
-    if (dawRelayRef.current.outputId) {
-      midiRef.current!.selectDawRelayOutput(dawRelayRef.current.outputId);
-    }
+      if (dawRelayRef.current.outputId) {
+        midiRef.current!.selectDawRelayOutput(dawRelayRef.current.outputId);
+      }
 
-    midiRef.current!.onDeviceStateChange((updated) => {
-      setMidiOutputs(updated);
-    });
+      midiStateUnsubRef.current?.();
+      midiStateUnsubRef.current = midiRef.current!.onDeviceStateChange((updated) => {
+        setMidiOutputs(updated);
+        if (!selectedOutputIdRef.current) {
+          const newlyPlugged = midiRef.current!.findLaunchpadOutput(updated);
+          if (newlyPlugged) {
+            const detected = midiRef.current!.detectModelFromPortName(newlyPlugged.name);
+            const targetModel = detected || modelRef.current;
+            if (detected && detected !== modelRef.current) {
+              setModel(detected);
+            }
+            setSelectedOutputId(newlyPlugged.id);
+            midiRef.current!.selectOutput(newlyPlugged.id, targetModel);
+          }
+        }
+      });
+    } finally {
+      setMidiConnecting(false);
+    }
   }, [selectedOutputId]);
 
   const handleSelectOutput = useCallback(
     (id: string) => {
       setSelectedOutputId(id);
-      midiRef.current?.selectOutput(id || null, model);
+      const found = midiOutputs.find((o) => o.id === id);
+      const detected = found ? midiRef.current?.detectModelFromPortName(found.name) : null;
+      const targetModel = detected || model;
+      if (detected && detected !== model) {
+        setModel(detected);
+      }
+      midiRef.current?.selectOutput(id || null, targetModel);
     },
-    [model]
+    [midiOutputs, model]
   );
 
   const handleChangeModel = useCallback(
@@ -723,6 +848,13 @@ export default function App() {
     marqueeRef.current?.restart();
   }, []);
 
+  const handleChangeLightshow = useCallback((patch: Partial<LightshowSettings>) => {
+    if (patch.effect) {
+      lightshowRef.current?.resetCycle(patch.effect);
+    }
+    setLightshowSettings((prev) => ({ ...prev, ...patch }));
+  }, []);
+
   const handleChangeDawRelay = useCallback((patch: Partial<DawRelaySettings>) => {
     setDawRelay((prev) => {
       const next = { ...prev, ...patch };
@@ -763,11 +895,12 @@ export default function App() {
         settings,
         rippleSettings,
         marqueeSettings,
+        lightshowSettings,
         createdAt: Date.now(),
       };
       setPresets((prev) => [next, ...prev]);
     },
-    [model, engineMode, settings, rippleSettings, marqueeSettings]
+    [model, engineMode, settings, rippleSettings, marqueeSettings, lightshowSettings]
   );
 
   const handleLoadPreset = useCallback(
@@ -776,6 +909,7 @@ export default function App() {
       setSettings(preset.settings);
       if (preset.rippleSettings) setRippleSettings(preset.rippleSettings);
       if (preset.marqueeSettings) setMarqueeSettings(preset.marqueeSettings);
+      if (preset.lightshowSettings) setLightshowSettings(preset.lightshowSettings);
       handleChangeModel(preset.model);
     },
     [handleChangeModel]
@@ -911,7 +1045,9 @@ export default function App() {
               <span>{LAUNCHPAD_PROFILES[model].name}</span>
               <span aria-hidden="true">·</span>
               <span>
-                {engineMode === 'marquee'
+                {engineMode === 'lightshow'
+                  ? `Lightshow (${LIGHTSHOW_EFFECTS.find((e) => e.id === lightshowSettings.effect)?.name})`
+                  : engineMode === 'marquee'
                   ? `Marquee (${marqueeSettings.direction})`
                   : engineMode === 'ripple'
                   ? `Ripple (${RIPPLE_PATTERNS.find((p) => p.id === rippleSettings.pattern)?.name})`
@@ -919,11 +1055,19 @@ export default function App() {
                   ? `${VISUALIZER_MODES.find((m) => m.id === settings.mode)?.name} + ${
                       RIPPLE_PATTERNS.find((p) => p.id === rippleSettings.pattern)?.name
                     }`
+                  : sourceType === 'none' && lightshowSettings.standbyEnabled
+                  ? `Standby (${LIGHTSHOW_EFFECTS.find((e) => e.id === lightshowSettings.effect)?.name})`
                   : `${VISUALIZER_MODES.find((m) => m.id === settings.mode)?.name} Mode`}
               </span>
               <span aria-hidden="true">·</span>
               <span>
-                {engineMode === 'marquee'
+                {engineMode === 'lightshow'
+                  ? lightshowSettings.colorMode === 'audio'
+                    ? 'Audio Sync'
+                    : lightshowSettings.colorMode === 'tint'
+                    ? 'Single Hue'
+                    : 'Spectrum'
+                  : engineMode === 'marquee'
                   ? marqueeSettings.colorMode === 'audio_reactive'
                     ? 'Audio Reactive'
                     : marqueeSettings.colorMode.charAt(0).toUpperCase() +
@@ -939,12 +1083,44 @@ export default function App() {
             <button
               type="button"
               onClick={handleConnectMidi}
-              className="px-3.5 py-1.5 text-xs font-medium text-slate-200 bg-[#151A25] hover:bg-[#1C2332] border border-white/10 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              disabled={midiConnecting}
+              className="px-3.5 py-1.5 text-xs font-medium text-slate-200 bg-[#151A25] hover:bg-[#1C2332] disabled:opacity-60 border border-white/10 hover:border-cyan-400/40 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:cursor-wait"
             >
-              Connect Launchpad MIDI
+              {midiConnecting ? 'Connecting MIDI...' : 'Connect Launchpad MIDI'}
+            </button>
+          )}
+          {activeTab === 'studio' && midiConnected && !selectedOutputId && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('midi')}
+              className="px-3.5 py-1.5 text-xs font-medium text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-400/30 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {midiOutputs.length > 0 ? 'Select MIDI Output' : 'No Launchpad Detected'}
             </button>
           )}
         </div>
+
+        {activeTab === 'studio' && midiError && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 text-xs text-amber-200 bg-amber-500/10 border border-amber-500/25 rounded-lg">
+            <span>{midiError}</span>
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => setActiveTab('midi')}
+                className="text-cyan-300 hover:text-cyan-200 font-medium whitespace-nowrap cursor-pointer"
+              >
+                Open MIDI Settings
+              </button>
+              <button
+                type="button"
+                onClick={() => setMidiError(null)}
+                className="text-slate-400 hover:text-slate-200 whitespace-nowrap cursor-pointer"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {activeTab === 'studio' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -988,6 +1164,8 @@ export default function App() {
                 marqueeSettings={marqueeSettings}
                 onChangeMarquee={handleChangeMarquee}
                 onRestartMarquee={handleRestartMarquee}
+                lightshowSettings={lightshowSettings}
+                onChangeLightshow={handleChangeLightshow}
                 onDemoBurst={handleDemoBurst}
                 autoPlay={rippleAutoPlay}
                 onToggleAutoPlay={() => setRippleAutoPlay((prev) => !prev)}

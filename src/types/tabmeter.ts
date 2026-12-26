@@ -22,7 +22,30 @@ export interface LaunchpadProfile {
   notes: string;
 }
 
-export type StudioEngineMode = 'audio' | 'ripple' | 'combined' | 'marquee';
+export type StudioEngineMode = 'audio' | 'ripple' | 'combined' | 'marquee' | 'lightshow';
+
+export type LightshowEffectId =
+  | 'plasma'
+  | 'matrix'
+  | 'fire'
+  | 'aurora'
+  | 'breathe'
+  | 'sweep'
+  | 'stars'
+  | 'snake';
+
+export type LightshowColorMode = 'spectrum' | 'tint' | 'audio';
+
+export interface LightshowSettings {
+  effect: LightshowEffectId;
+  colorMode: LightshowColorMode;
+  hue: number; // 0..360
+  speed: number; // 0.3..2.5
+  brightness: number; // 0.2..1.0
+  autoCycle: boolean; // Rotate effects automatically
+  cycleSeconds: number; // 5..30
+  standbyEnabled: boolean; // Play animation when Audio Meter has no audio input
+}
 
 export type MarqueeDirection = 'left' | 'right' | 'bounce' | 'static';
 
@@ -144,6 +167,7 @@ export interface TabmeterPreset {
   settings: VisualizerSettings;
   rippleSettings?: RippleSettings;
   marqueeSettings?: MarqueeSettings;
+  lightshowSettings?: LightshowSettings;
   createdAt: number;
 }
 

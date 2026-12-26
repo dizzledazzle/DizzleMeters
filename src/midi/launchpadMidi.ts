@@ -85,6 +85,8 @@ export class LaunchpadMidiEngine {
   private dawRelayOutput: MIDIOutput | null = null;
 
   private lastSentGrid: string[] = new Array(80).fill('');
+  private forceNextFrame = false;
+  private refreshTimer: number | null = null;
   private logCounter = 1;
   private onLogCallback?: (entry: MidiLogEntry) => void;
   private callbacks: MidiPadCallbacks = {};
@@ -130,23 +132,37 @@ export class LaunchpadMidiEngine {
         ok: false,
         sysex: false,
         outputs: [],
-        error: 'Web MIDI is not supported in this browser. Use desktop Chrome, Edge, or Opera.',
+        error: 'Web MIDI is not supported in this browser. Open DizzleMeters in desktop Chrome, Edge, or Opera.',
       };
     }
 
     try {
       this.midiAccess = await navigator.requestMIDIAccess({ sysex: true });
       this.sysexGranted = true;
-    } catch {
+    } catch (sysexErr) {
       try {
         this.midiAccess = await navigator.requestMIDIAccess({ sysex: false });
         this.sysexGranted = false;
       } catch (err) {
+        const rawMsg =
+          err instanceof Error
+            ? err.message
+            : sysexErr instanceof Error
+            ? sysexErr.message
+            : 'MIDI permission denied.';
+        const lower = rawMsg.toLowerCase();
+        const isPolicyBlock =
+          (err instanceof DOMException && err.name === 'SecurityError') ||
+          lower.includes('permissions policy') ||
+          lower.includes('permission policy') ||
+          lower.includes('disallowed');
         return {
           ok: false,
           sysex: false,
           outputs: [],
-          error: err instanceof Error ? err.message : 'MIDI permission denied.',
+          error: isPolicyBlock
+            ? 'Web MIDI is blocked inside this embedded preview frame. Open the app in its own Chrome or Edge tab to connect your Launchpad.'
+            : rawMsg,
         };
       }
     }
@@ -156,6 +172,48 @@ export class LaunchpadMidiEngine {
       sysex: this.sysexGranted,
       outputs: this.getOutputDevices(),
     };
+  }
+
+  public detectModelFromPortName(portName: string): LaunchpadModelId | null {
+    const n = portName.toLowerCase();
+    if (n.includes('mini') && n.includes('mk3')) return 'mini_mk3';
+    if (n.includes('lpminimk3')) return 'mini_mk3';
+    if (n.includes('lpx') || n.includes('launchpad x')) return 'x';
+    if (n.includes('mk2') || n.includes('lpmk2')) return 'mk2';
+    if (n.includes('launchpad s') || n.includes('launchpad mini') || n.includes('classic')) return 's';
+    if (n.includes('launchpad') && !n.includes('mk3') && !n.includes(' x') && !n.includes('pro')) return 's';
+    return null;
+  }
+
+  public findLaunchpadOutput(outputs: MidiDeviceInfo[]): MidiDeviceInfo | undefined {
+    const matches = outputs.filter((o) => {
+      const n = o.name.toLowerCase();
+      return (
+        n.includes('launchpad') ||
+        n.includes('lpx') ||
+        n.includes('lpmini') ||
+        n.includes('lpmk2') ||
+        n.includes('lppro')
+      );
+    });
+    if (matches.length === 0) return undefined;
+
+    // On Windows, Novation MK3/X/Pro expose two ports:
+    //   "LPMiniMK3 MIDI" (actually DAW port) and "MIDIOUT2 (LPMiniMK3 MIDI)" (Programmer/LED port!)
+    const winMidiOut2 = matches.find((o) => {
+      const n = o.name.toLowerCase();
+      return n.includes('midiout2') || n.includes('midiout 2') || n.includes('out 2');
+    });
+    if (winMidiOut2) return winMidiOut2;
+
+    // On macOS/Linux, prefer the explicit MIDI port that is NOT the DAW/Control port
+    const nonDawMidi = matches.find((o) => {
+      const n = o.name.toLowerCase();
+      return n.includes('midi') && !n.includes('daw');
+    });
+    if (nonDawMidi) return nonDawMidi;
+
+    return matches.find((o) => !o.name.toLowerCase().includes('daw')) || matches[0];
   }
 
   public getOutputDevices(): MidiDeviceInfo[] {
@@ -180,11 +238,16 @@ export class LaunchpadMidiEngine {
   }
 
   public selectOutput(deviceId: string | null, model: LaunchpadModelId): void {
+    if (this.refreshTimer !== null) {
+      window.clearTimeout(this.refreshTimer);
+      this.refreshTimer = null;
+    }
     if (this.selectedInput) {
       this.selectedInput.onmidimessage = null;
       this.selectedInput = null;
     }
     this.lastSentGrid.fill('');
+    this.forceNextFrame = true;
 
     if (!this.midiAccess || !deviceId) {
       this.selectedOutput = null;
@@ -195,13 +258,53 @@ export class LaunchpadMidiEngine {
     this.selectedOutput = found;
 
     if (found) {
+      let matchedInput: MIDIInput | null = null;
+      const outName = (found.name || '').toLowerCase();
+      const isOut2 = outName.includes('midiout2') || outName.includes('out 2');
+
       this.midiAccess.inputs.forEach((inp) => {
-        if (inp.name && found.name && inp.name.includes(found.name.split(' ')[0])) {
-          this.selectedInput = inp;
-          inp.onmidimessage = (ev) => this.handleIncomingMidi(ev, model);
-        }
+        if (!inp.name || !found.name) return;
+        if (inp.name === found.name) matchedInput = inp;
       });
-      this.enterProgrammerMode(model);
+      if (!matchedInput && isOut2) {
+        this.midiAccess.inputs.forEach((inp) => {
+          const inName = (inp.name || '').toLowerCase();
+          if (!matchedInput && (inName.includes('midiin2') || inName.includes('in 2'))) {
+            matchedInput = inp;
+          }
+        });
+      }
+      if (!matchedInput && found.name) {
+        const prefix = found.name.split(' ')[0].toLowerCase();
+        this.midiAccess.inputs.forEach((inp) => {
+          if (!matchedInput && inp.name && prefix.length >= 3 && inp.name.toLowerCase().includes(prefix)) {
+            matchedInput = inp;
+          }
+        });
+      }
+      if (matchedInput) {
+        this.selectedInput = matchedInput;
+        (matchedInput as MIDIInput).onmidimessage = (ev) => this.handleIncomingMidi(ev, model);
+      }
+
+      const initPort = () => {
+        if (this.selectedOutput !== found) return;
+        this.enterProgrammerMode(model);
+        this.forceNextFrame = true;
+        // Re-flush once hardware finishes switching into Programmer Mode
+        this.refreshTimer = window.setTimeout(() => {
+          if (this.selectedOutput === found) {
+            this.lastSentGrid.fill('');
+            this.forceNextFrame = true;
+          }
+        }, 120);
+      };
+
+      if (typeof found.open === 'function' && found.connection !== 'open') {
+        found.open().then(initPort).catch(() => initPort());
+      } else {
+        initPort();
+      }
     }
   }
 
@@ -305,6 +408,18 @@ export class LaunchpadMidiEngine {
     }
   }
 
+  private safeSend(port: MIDIOutput | null, msg: number[], label?: string): boolean {
+    if (!port) return false;
+    try {
+      port.send(msg);
+      return true;
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : 'MIDI send failed';
+      this.emitLog('out', `${label || 'Send Error'}: ${reason}`, msg);
+      return false;
+    }
+  }
+
   public enterProgrammerMode(model: LaunchpadModelId): void {
     if (!this.selectedOutput) return;
     const profile = LAUNCHPAD_PROFILES[model];
@@ -312,28 +427,38 @@ export class LaunchpadMidiEngine {
     if (model === 'mini_mk3' || model === 'x') {
       if (this.sysexGranted) {
         const msg = [0xf0, 0x00, 0x20, 0x29, 0x02, profile.sysexDeviceId, 0x0e, 0x01, 0xf7];
-        this.selectedOutput.send(msg);
-        this.emitLog('out', `Enter Programmer Mode (${profile.shortName})`, msg);
+        if (this.safeSend(this.selectedOutput, msg, 'Programmer Mode')) {
+          this.emitLog('out', `Enter Programmer Mode (${profile.shortName})`, msg);
+        }
+      } else {
+        this.emitLog('out', 'SysEx NOT granted — cannot enter Programmer Mode', []);
       }
     } else if (model === 'mk2') {
       if (this.sysexGranted) {
         const msg = [0xf0, 0x00, 0x20, 0x29, 0x02, 0x18, 0x22, 0x00, 0xf7];
-        this.selectedOutput.send(msg);
-        this.emitLog('out', 'Select Session Layout (MK2)', msg);
+        if (this.safeSend(this.selectedOutput, msg, 'Session Layout')) {
+          this.emitLog('out', 'Select Session Layout (MK2)', msg);
+        }
+      } else {
+        this.emitLog('out', 'SysEx NOT granted — cannot select MK2 layout', []);
       }
     } else if (model === 's') {
       const reset = [0xb0, 0x00, 0x00];
-      this.selectedOutput.send(reset);
-      this.emitLog('out', 'Reset Grid (LP S)', reset);
+      if (this.safeSend(this.selectedOutput, reset, 'Reset LP S')) {
+        this.emitLog('out', 'Reset Grid (LP S)', reset);
+      }
     }
+    this.lastSentGrid.fill('');
+    this.forceNextFrame = true;
   }
 
   public clearAll(model: LaunchpadModelId): void {
     this.lastSentGrid.fill('');
+    this.forceNextFrame = false;
     if (!this.selectedOutput) return;
     if (model === 's') {
       const msg = [0xb0, 0x00, 0x00];
-      this.selectedOutput.send(msg);
+      this.safeSend(this.selectedOutput, msg, 'Clear LP S');
       this.emitLog('out', 'Clear All LEDs (LP S)', msg);
       return;
     }
@@ -346,20 +471,22 @@ export class LaunchpadMidiEngine {
 
   public sendFrame(output: VisualizerRenderOutput, model: LaunchpadModelId, forceAll = false): number {
     if (!this.selectedOutput) return 0;
+    const shouldForce = forceAll || this.forceNextFrame;
+    this.forceNextFrame = false;
 
     if (model === 's') {
-      return this.sendLaunchpadSFrame(output, forceAll);
+      return this.sendLaunchpadSFrame(output, shouldForce);
     }
 
     if (!this.sysexGranted) {
-      return this.sendNoteFallbackFrame(output, forceAll);
+      return this.sendNoteFallbackFrame(output, shouldForce);
     }
 
     if (model === 'mk2') {
-      return this.sendMk2SysexFrame(output, forceAll);
+      return this.sendMk2SysexFrame(output, shouldForce);
     }
 
-    return this.sendMk3SysexFrame(output, model, forceAll);
+    return this.sendMk3SysexFrame(output, model, shouldForce);
   }
 
   private sendMk3SysexFrame(
@@ -419,12 +546,16 @@ export class LaunchpadMidiEngine {
       }
     }
 
-    if (specs.length > 0) {
-      const msg = [0xf0, 0x00, 0x20, 0x29, 0x02, deviceId, 0x03, ...specs, 0xf7];
-      this.selectedOutput.send(msg);
-      if (forceAll || changedCount >= 48) {
-        this.emitLog('out', `RGB Frame (${changedCount} pads)`, msg);
-      }
+    // Batch in chunks of 32 LEDs (<=168 bytes) so Windows MIDI drivers never drop large SysEx frames
+    const CHUNK_SPECS = 32 * 5;
+    for (let i = 0; i < specs.length; i += CHUNK_SPECS) {
+      const slice = specs.slice(i, i + CHUNK_SPECS);
+      const msg = [0xf0, 0x00, 0x20, 0x29, 0x02, deviceId, 0x03, ...slice, 0xf7];
+      this.safeSend(this.selectedOutput, msg, 'RGB SysEx');
+    }
+    if (changedCount > 0 && (forceAll || changedCount >= 48)) {
+      const preview = [0xf0, 0x00, 0x20, 0x29, 0x02, deviceId, 0x03, ...specs.slice(0, 10), 0xf7];
+      this.emitLog('out', `RGB Frame (${changedCount} pads)`, preview);
     }
     return changedCount;
   }
@@ -452,9 +583,28 @@ export class LaunchpadMidiEngine {
       }
     }
 
-    if (payload.length > 0) {
-      const msg = [0xf0, 0x00, 0x20, 0x29, 0x02, 0x18, 0x0b, ...payload, 0xf7];
-      this.selectedOutput.send(msg);
+    for (let uiRow = 0; uiRow < 8; uiRow++) {
+      const c = output.rightCol[uiRow];
+      const r6 = Math.min(63, Math.round((c.r / 255) * 63));
+      const g6 = Math.min(63, Math.round((c.g / 255) * 63));
+      const b6 = Math.min(63, Math.round((c.b / 255) * 63));
+      const idx = 72 + uiRow;
+      const sig = `${r6},${g6},${b6}`;
+      if (forceAll || this.lastSentGrid[idx] !== sig) {
+        this.lastSentGrid[idx] = sig;
+        payload.push((8 - uiRow) * 10 + 9, r6, g6, b6);
+        changedCount++;
+      }
+    }
+
+    const CHUNK = 32 * 4;
+    for (let i = 0; i < payload.length; i += CHUNK) {
+      const slice = payload.slice(i, i + CHUNK);
+      const msg = [0xf0, 0x00, 0x20, 0x29, 0x02, 0x18, 0x0b, ...slice, 0xf7];
+      this.safeSend(this.selectedOutput, msg, 'MK2 RGB SysEx');
+    }
+    if (changedCount > 0 && (forceAll || changedCount >= 48)) {
+      this.emitLog('out', `MK2 Frame (${changedCount} pads)`, payload.slice(0, 12));
     }
     return changedCount;
   }
@@ -474,7 +624,7 @@ export class LaunchpadMidiEngine {
         if (forceAll || this.lastSentGrid[idx] !== sig) {
           this.lastSentGrid[idx] = sig;
           const note = uiRow * 16 + col;
-          this.selectedOutput.send([0x90, note, velocity]);
+          this.safeSend(this.selectedOutput, [0x90, note, velocity]);
           changedCount++;
         }
       }
@@ -503,7 +653,7 @@ export class LaunchpadMidiEngine {
         if (forceAll || this.lastSentGrid[idx] !== sig) {
           this.lastSentGrid[idx] = sig;
           const note = lpRow * 10 + (col + 1);
-          this.selectedOutput.send([0x90, note, vel]);
+          this.safeSend(this.selectedOutput, [0x90, note, vel]);
           changedCount++;
         }
       }

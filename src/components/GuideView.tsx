@@ -9,7 +9,7 @@ export const GuideView: React.FC = () => {
           How DizzleMeters Works
         </h2>
         <p className="text-sm text-slate-400 leading-relaxed">
-          This studio unifies real-time browser audio metering (DizzleMeters), interactive LED animations and DAW note relaying (Launchpad Ripple), and scrolling bitmap text (LED Marquee) over Web Audio and USB Web MIDI.
+          This studio unifies real-time browser audio metering (DizzleMeters), interactive LED animations and DAW note relaying (Launchpad Ripple), scrolling bitmap text (LED Marquee), and ambient/standby Lightshow animations over Web Audio and USB Web MIDI.
         </p>
 
         <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-6">
